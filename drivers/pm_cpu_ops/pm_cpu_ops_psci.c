@@ -12,6 +12,11 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(psci);
 
+#if defined(CONFIG_ARM64) && defined(CONFIG_ARM64_KERNEL_EL2)
+#include <zephyr/arch/arm64/cpu.h>
+#include <zephyr/arch/arm64/lib_helpers.h>
+#endif
+
 #include <zephyr/kernel.h>
 #include <zephyr/arch/cpu.h>
 
@@ -169,6 +174,18 @@ static uint32_t psci_get_version(void)
 static int set_conduit_method(const struct device *dev)
 {
 	const struct psci_config_t *dev_config = (const struct psci_config_t *)dev->config;
+
+#if defined(CONFIG_ARM64) && defined(CONFIG_ARM64_KERNEL_EL2)
+	/*
+	 * Executing HVC from EL2 traps back into EL2 instead of reaching
+	 * external PSCI firmware. Reject an incompatible devicetree conduit
+	 * explicitly rather than silently rewriting devicetree semantics.
+	 */
+	if (GET_EL(read_currentel()) == MODE_EL2 && !strcmp("hvc", dev_config->method)) {
+		LOG_ERR("PSCI HVC conduit is unsupported at EL2; use SMC in devicetree");
+		return -ENOTSUP;
+	}
+#endif
 
 	if (!strcmp("hvc", dev_config->method)) {
 		psci_data.conduit = SMCCC_CONDUIT_HVC;
